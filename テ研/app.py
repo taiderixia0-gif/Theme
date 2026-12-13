@@ -10,11 +10,12 @@ from flask_sqlalchemy import SQLAlchemy
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 LOAN_DAYS = 14
-MAX_LOANS = 10
+MAX_LOANS = 5
 
 
 def get_database_url():
     url = os.environ.get("DATABASE_URL", "sqlite:///library.db")
+    # 一部のクラウドは postgres:// を返すが、SQLAlchemy は postgresql:// が必要
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql://", 1)
     return url
@@ -23,6 +24,7 @@ def get_database_url():
 IS_PROD = bool(os.environ.get("RENDER") or os.environ.get("PRODUCTION"))
 
 app = Flask(__name__)
+# クラウドのリバースプロキシ越しでも https のURLを正しく生成する
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 app.config.update(
     SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-change-me"),
@@ -53,7 +55,7 @@ google = oauth.register(
 )
 
 
-# モデル
+# ---------- モデル ----------
 class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     google_sub = db.Column(db.String(64), unique=True, nullable=False)  # Google側の不変ID
@@ -120,7 +122,7 @@ def librarian_required(view):
     return wrapped
 
 
-# 認証
+# ---------- 認証 ----------
 @app.route("/login")
 def login():
     if not os.environ.get("GOOGLE_CLIENT_ID"):
@@ -163,7 +165,7 @@ def healthz():
     return "ok"
 
 
-# 利用者向け
+# ---------- 利用者向け ----------
 @app.route("/")
 def index():
     q = request.args.get("q", "").strip()
@@ -186,7 +188,7 @@ def my_loans():
                            today=date.today(), max_loans=MAX_LOANS)
 
 
-# 司書向け
+# ---------- 司書向け ----------
 @app.route("/admin", methods=["GET", "POST"])
 @librarian_required
 def admin():
@@ -228,7 +230,7 @@ def admin():
     return render_template("admin.html", active=active, today=date.today())
 
 
-# 初期化
+# ---------- 初期化 ----------
 def seed_sample_data():
     if Book.query.first():
         return
@@ -246,6 +248,7 @@ def init_db():
         seed_sample_data()
 
 
+# 起動時にテーブルを自動作成(gunicorn 経由でも実行される)
 with app.app_context():
     init_db()
 
